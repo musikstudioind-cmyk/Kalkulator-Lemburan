@@ -1,0 +1,378 @@
+import { useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Copy, Pencil } from 'lucide-react';
+import {
+  buildSummaryShareText,
+  calculateOvertimePay,
+  DEFAULT_HOURLY_RATE,
+  formatDuration,
+  formatDurationCompact,
+  formatIndonesianDate,
+  formatRupiah,
+  getCycleElapsedDays,
+  getPeriodDays,
+  type PeriodSummary,
+} from '../utils/overtime';
+
+interface PeriodSummarySectionProps {
+  summary: PeriodSummary;
+  hourlyRate: number;
+  onUpdateHourlyRate: (rate: number) => void;
+  todayStr: string;
+  selectedDateStr: string;
+  isCurrentPeriod: boolean;
+  onShiftPeriod: (delta: number) => void;
+  onResetToCurrentPeriod: () => void;
+  onSelectDateStr: (dateStr: string) => void;
+}
+
+export function PeriodSummarySection({
+  summary,
+  hourlyRate,
+  onUpdateHourlyRate,
+  todayStr,
+  selectedDateStr,
+  isCurrentPeriod,
+  onShiftPeriod,
+  onResetToCurrentPeriod,
+  onSelectDateStr,
+}: PeriodSummarySectionProps) {
+  const [copied, setCopied] = useState(false);
+  const [editingRate, setEditingRate] = useState(false);
+  const [rateDraft, setRateDraft] = useState(String(hourlyRate));
+
+  const { period } = summary;
+  const periodDays = getPeriodDays(period);
+  const elapsedDays = getCycleElapsedDays(period, todayStr);
+  const progressPct = Math.min(100, Math.round((elapsedDays / period.totalDaysInCycle) * 100));
+
+  const totalPay = calculateOvertimePay(summary.totalMinutes, hourlyRate);
+  const mundurPay = calculateOvertimePay(summary.mundurMinutes, hourlyRate);
+  const majuPay = calculateOvertimePay(summary.majuMinutes, hourlyRate);
+  const liburPay = calculateOvertimePay(summary.liburMinutes, hourlyRate);
+
+  const handleSaveRate = () => {
+    const parsed = Math.max(0, Math.round(Number(rateDraft) || 0));
+    onUpdateHourlyRate(parsed);
+    setRateDraft(String(parsed));
+    setEditingRate(false);
+  };
+
+  const handleCopySummary = async () => {
+    const text = buildSummaryShareText(summary, hourlyRate);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Fallback copy via textarea if clipboard permission is restricted
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    }
+  };
+
+  return (
+    <section
+      id="rekap-periode"
+      aria-labelledby="heading-rekap-periode"
+      className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+    >
+      {/* Period Switcher Header */}
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-slate-500">
+              Perhitungan Periode 16–15 ({period.totalDaysInCycle} Hari)
+            </p>
+            <h2
+              id="heading-rekap-periode"
+              className="font-display mt-0.5 text-lg font-bold tracking-tight text-slate-900 sm:text-xl"
+            >
+              {period.label}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                <span className="text-emerald-800">Tersalin</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Salin Rekap</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => onShiftPeriod(-1)}
+              aria-label="Periode 16–15 sebelumnya"
+              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-white hover:text-slate-900"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="px-2.5 font-mono text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
+              {period.shortLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => onShiftPeriod(1)}
+              aria-label="Periode 16–15 berikutnya"
+              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-white hover:text-slate-900"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {!isCurrentPeriod && (
+            <button
+              type="button"
+              onClick={onResetToCurrentPeriod}
+              className="min-h-[40px] whitespace-nowrap rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-100"
+            >
+              Kembali ke Periode Aktif
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Summary Metric Cards */}
+      <div className="mt-4 space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-emerald-50/70 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-emerald-900">Total Uang Lembur</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setRateDraft(String(hourlyRate));
+                  setEditingRate((prev) => !prev);
+                }}
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+              >
+                <Pencil className="h-3 w-3" aria-hidden="true" />
+                <span>Ubah Tarif</span>
+              </button>
+            </div>
+            <p
+              data-testid="total-pay-value"
+              className="font-display mt-1 text-2xl font-bold tracking-tight text-emerald-950 tabular-nums"
+            >
+              {formatRupiah(totalPay)}
+            </p>
+            <p className="mt-1 text-xs text-emerald-800 tabular-nums">
+              Tarif {formatRupiah(hourlyRate)} / jam <span aria-hidden="true">·</span> Semua jenis lembur
+            </p>
+            {editingRate && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-emerald-200/70 pt-3">
+                <label htmlFor="hourly-rate-input" className="sr-only">
+                  Tarif lembur per jam (Rp)
+                </label>
+                <input
+                  id="hourly-rate-input"
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={rateDraft}
+                  onChange={(e) => setRateDraft(e.target.value)}
+                  className="min-h-[38px] w-32 rounded-lg border border-emerald-300 bg-white px-2.5 font-mono text-xs text-slate-900 tabular-nums focus:border-emerald-700 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveRate}
+                  className="min-h-[38px] rounded-lg bg-emerald-800 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-900"
+                >
+                  Simpan
+                </button>
+                {hourlyRate !== DEFAULT_HOURLY_RATE && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateHourlyRate(DEFAULT_HOURLY_RATE);
+                      setRateDraft(String(DEFAULT_HOURLY_RATE));
+                      setEditingRate(false);
+                    }}
+                    className="min-h-[38px] rounded-lg px-2.5 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+                  >
+                    Reset 33.500
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-slate-50 p-4">
+            <p className="text-xs font-medium text-slate-500">Total Jam Lembur &amp; Siklus</p>
+            <p
+              data-testid="total-duration-value"
+              className="font-display mt-1 text-2xl font-bold tracking-tight text-slate-900 tabular-nums"
+            >
+              {formatDuration(summary.totalMinutes)}
+            </p>
+            <p className="mt-1 text-xs text-slate-600 tabular-nums">
+              {summary.uniqueDaysCount} hari lembur <span aria-hidden="true">·</span> {summary.totalCount} catatan{' '}
+              <span aria-hidden="true">·</span> Hari ke-{elapsedDays}/{period.totalDaysInCycle}
+            </p>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-slate-800 transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl bg-indigo-50/60 p-4">
+            <p className="text-xs font-medium text-indigo-800">Lembur Mundur</p>
+            <p
+              data-testid="mundur-duration-value"
+              className="font-display mt-1 text-lg font-bold tracking-tight text-indigo-950 tabular-nums"
+            >
+              {formatDuration(summary.mundurMinutes)}
+            </p>
+            <p className="mt-1 font-mono text-xs font-semibold text-indigo-900 tabular-nums">
+              {formatRupiah(mundurPay)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-indigo-700 tabular-nums">
+              {summary.mundurCount} kali tercatat
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-teal-50/60 p-4">
+            <p className="text-xs font-medium text-teal-800">Lembur Maju</p>
+            <p
+              data-testid="maju-duration-value"
+              className="font-display mt-1 text-lg font-bold tracking-tight text-teal-950 tabular-nums"
+            >
+              {formatDuration(summary.majuMinutes)}
+            </p>
+            <p className="mt-1 font-mono text-xs font-semibold text-teal-900 tabular-nums">
+              {formatRupiah(majuPay)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-teal-700 tabular-nums">
+              {summary.majuCount} kali tercatat
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-amber-50/70 p-4">
+            <p className="text-xs font-medium text-amber-900">Lembur Hari Libur</p>
+            <p
+              data-testid="libur-duration-value"
+              className="font-display mt-1 text-lg font-bold tracking-tight text-amber-950 tabular-nums"
+            >
+              {formatDuration(summary.liburMinutes)}
+            </p>
+            <p className="mt-1 font-mono text-xs font-semibold text-amber-950 tabular-nums">
+              {formatRupiah(liburPay)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-amber-800 tabular-nums">
+              {summary.liburCount} kali tercatat
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* 30-Day 16–15 Grid */}
+      <div className="mt-6 border-t border-slate-100 pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-sm font-bold text-slate-900">
+            Kalender Harian ({period.totalDaysInCycle} Hari: Tgl 16–15)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Ketuk tanggal untuk memilih / mengisi lembur
+          </p>
+        </div>
+
+        <div className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-6">
+          {periodDays.map((dateStr) => {
+            const parts = formatIndonesianDate(dateStr);
+            const dayData = summary.dailyMap[dateStr];
+            const isSelected = dateStr === selectedDateStr;
+            const isToday = dateStr === todayStr;
+            const hasOvertime = Boolean(dayData && dayData.totalMinutes > 0);
+            const showMonthTag = parts.day === 16 || parts.day === 1;
+
+            return (
+              <button
+                key={dateStr}
+                type="button"
+                onClick={() => onSelectDateStr(dateStr)}
+                aria-label={`${parts.fullText}${
+                  hasOvertime ? `, lembur ${formatDuration(dayData.totalMinutes)}` : ', belum ada lembur'
+                }`}
+                aria-pressed={isSelected}
+                className={`flex min-h-[60px] flex-col items-start justify-between rounded-xl border p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                  isSelected
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : hasOvertime
+                      ? 'border-teal-300 bg-teal-50/70 text-slate-900 hover:border-teal-500'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex w-full items-baseline justify-between gap-1">
+                  <span className="font-mono text-xs font-semibold tabular-nums">
+                    {parts.day}
+                    {showMonthTag ? ` ${parts.shortMonthName}` : ''}
+                  </span>
+                  <span
+                    className={`text-[10px] ${
+                      isSelected ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {parts.shortDayName}
+                  </span>
+                </div>
+
+                <div className="mt-1 w-full">
+                  {hasOvertime ? (
+                    <span
+                      className={`font-mono text-[11px] font-semibold tabular-nums ${
+                        isSelected ? 'text-teal-300' : 'text-teal-800'
+                      }`}
+                    >
+                      {formatDurationCompact(dayData.totalMinutes)}
+                    </span>
+                  ) : isToday ? (
+                    <span
+                      className={`text-[10px] font-medium ${
+                        isSelected ? 'text-slate-300' : 'text-slate-500'
+                      }`}
+                    >
+                      Hari ini
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-[10px] ${
+                        isSelected ? 'text-slate-400' : 'text-slate-300'
+                      }`}
+                    >
+                      —
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
