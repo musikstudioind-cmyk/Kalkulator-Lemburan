@@ -269,13 +269,69 @@ export function formatClockTime(isoString: string): string {
   return `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
 }
 
+export const OVERTIME_PAY_MULTIPLIER = 2;
+
+export function getOvertimePayMultiplier(_type: OvertimeType): number {
+  return OVERTIME_PAY_MULTIPLIER;
+}
+
+export function calculateMultipliedMinutes(
+  durationMinutes: number,
+  multiplier: number = OVERTIME_PAY_MULTIPLIER,
+): number {
+  return Math.max(0, Math.round(durationMinutes)) * Math.max(1, multiplier);
+}
+
+export interface DurationMultiplierDisplay {
+  baseLabel: string;
+  multiplierText: string;
+  multipliedLabel: string;
+}
+
+export function formatDurationMultiplierParts(
+  durationMinutes: number,
+  multiplier: number = OVERTIME_PAY_MULTIPLIER,
+): DurationMultiplierDisplay {
+  const safe = Math.max(0, Math.round(durationMinutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+
+  let baseLabel: string;
+  if (h > 0 && m === 0) {
+    baseLabel = `${h}×`;
+  } else if (h > 0) {
+    baseLabel = `${h}j ${m}m ×`;
+  } else {
+    baseLabel = `${m}m ×`;
+  }
+
+  return {
+    baseLabel,
+    multiplierText: String(multiplier),
+    multipliedLabel: formatDuration(calculateMultipliedMinutes(safe, multiplier)),
+  };
+}
+
 export function calculateOvertimePay(
   durationMinutes: number,
   hourlyRate: number = DEFAULT_HOURLY_RATE,
+  type: OvertimeType = 'mundur',
 ): number {
   const safeMinutes = Math.max(0, durationMinutes);
   const safeRate = Math.max(0, hourlyRate);
-  return Math.round((safeMinutes / 60) * safeRate);
+  const multiplier = getOvertimePayMultiplier(type);
+  return Math.round((safeMinutes / 60) * safeRate * multiplier);
+}
+
+export function calculatePeriodTotalPay(
+  summary: Pick<PeriodSummary, 'mundurMinutes' | 'majuMinutes' | 'liburMinutes'>,
+  hourlyRate: number = DEFAULT_HOURLY_RATE,
+): number {
+  return (
+    calculateOvertimePay(summary.mundurMinutes, hourlyRate, 'mundur') +
+    calculateOvertimePay(summary.majuMinutes, hourlyRate, 'maju') +
+    calculateOvertimePay(summary.liburMinutes, hourlyRate, 'libur')
+  );
 }
 
 export function formatRupiah(amount: number): string {
@@ -367,20 +423,23 @@ export function buildSummaryShareText(
   summary: PeriodSummary,
   hourlyRate: number = DEFAULT_HOURLY_RATE,
 ): string {
-  const totalPay = calculateOvertimePay(summary.totalMinutes, hourlyRate);
-  const mundurPay = calculateOvertimePay(summary.mundurMinutes, hourlyRate);
-  const majuPay = calculateOvertimePay(summary.majuMinutes, hourlyRate);
-  const liburPay = calculateOvertimePay(summary.liburMinutes, hourlyRate);
+  const mundurPay = calculateOvertimePay(summary.mundurMinutes, hourlyRate, 'mundur');
+  const majuPay = calculateOvertimePay(summary.majuMinutes, hourlyRate, 'maju');
+  const liburPay = calculateOvertimePay(summary.liburMinutes, hourlyRate, 'libur');
+  const totalPay = mundurPay + majuPay + liburPay;
+
+  const multipliedTotalMinutes = calculateMultipliedMinutes(summary.totalMinutes);
 
   const lines: string[] = [
     `REKAP LEMBUR KERJA`,
     `Periode: ${summary.period.label} (${summary.period.totalDaysInCycle} hari)`,
-    `Tarif Lembur: ${formatRupiah(hourlyRate)} / jam`,
-    `Total Lembur: ${formatDuration(summary.totalMinutes)} (${summary.uniqueDaysCount} hari / ${summary.totalCount} catatan)`,
+    `Tarif Lembur: ${formatRupiah(hourlyRate)} / jam × 2 (${formatRupiah(hourlyRate * OVERTIME_PAY_MULTIPLIER)} / jam · Semua jenis)`,
+    `Total Jam Asli (1×): ${formatDuration(summary.totalMinutes)} (${summary.uniqueDaysCount} hari / ${summary.totalCount} catatan)`,
+    `Total Jam Dikali 2 (2×): ${formatDuration(multipliedTotalMinutes)}`,
     `Total Uang Lembur: ${formatRupiah(totalPay)}`,
-    `- Lembur Mundur: ${formatDuration(summary.mundurMinutes)} (${summary.mundurCount}x) = ${formatRupiah(mundurPay)}`,
-    `- Lembur Maju: ${formatDuration(summary.majuMinutes)} (${summary.majuCount}x) = ${formatRupiah(majuPay)}`,
-    `- Lembur Hari Libur: ${formatDuration(summary.liburMinutes)} (${summary.liburCount}x) = ${formatRupiah(liburPay)}`,
+    `- Lembur Mundur (2×): ${formatDuration(summary.mundurMinutes)} (${summary.mundurCount}x) = ${formatRupiah(mundurPay)}`,
+    `- Lembur Maju (2×): ${formatDuration(summary.majuMinutes)} (${summary.majuCount}x) = ${formatRupiah(majuPay)}`,
+    `- Lembur Hari Libur (2×): ${formatDuration(summary.liburMinutes)} (${summary.liburCount}x) = ${formatRupiah(liburPay)}`,
     ``,
     `Rincian Harian:`,
   ];
@@ -392,7 +451,7 @@ export function buildSummaryShareText(
     for (const entry of ordered) {
       const d = formatIndonesianDate(entry.dateStr);
       const jenis = getOvertimeTypeLabel(entry.type);
-      const pay = formatRupiah(calculateOvertimePay(entry.durationMinutes, hourlyRate));
+      const pay = formatRupiah(calculateOvertimePay(entry.durationMinutes, hourlyRate, entry.type));
       const notePart = entry.note ? ` — ${entry.note}` : '';
       lines.push(`• ${d.fullText}: ${jenis} (${formatDuration(entry.durationMinutes)} · ${pay})${notePart}`);
     }
@@ -429,7 +488,7 @@ export function buildCsvContent(
 
   const rows = ordered.map((entry) => {
     const d = formatIndonesianDate(entry.dateStr);
-    const pay = calculateOvertimePay(entry.durationMinutes, hourlyRate);
+    const pay = calculateOvertimePay(entry.durationMinutes, hourlyRate, entry.type);
     return [
       entry.dateStr,
       d.dayName,

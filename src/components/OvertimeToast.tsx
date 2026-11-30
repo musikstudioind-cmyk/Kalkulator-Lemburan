@@ -80,7 +80,7 @@ export function OvertimeToast({ notification, hourlyRate, onUndo, onDismiss }: O
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-4 text-white shadow-xl"
+            className="pointer-events-auto w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/95 p-4 text-white shadow-xl backdrop-blur-md dark:border-emerald-500/35 dark:bg-[#0D1628]/95 dark:shadow-2xl dark:shadow-emerald-950/30"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
@@ -99,7 +99,13 @@ export function OvertimeToast({ notification, hourlyRate, onUndo, onDismiss }: O
                     {formatIndonesianDate(notification.entry.dateStr).fullText}{' '}
                     <span aria-hidden="true">·</span>{' '}
                     <span className="font-semibold text-emerald-300">
-                      {formatRupiah(calculateOvertimePay(notification.entry.durationMinutes, hourlyRate))}
+                      {formatRupiah(
+                        calculateOvertimePay(
+                          notification.entry.durationMinutes,
+                          hourlyRate,
+                          notification.entry.type,
+                        ),
+                      )}
                     </span>
                   </p>
                 </div>

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import {
   buildCsvContent,
   buildSummaryShareText,
+  calculateMultipliedMinutes,
   calculateOvertimePay,
   calculatePeriodSummary,
+  calculatePeriodTotalPay,
   DEFAULT_HOURLY_RATE,
   formatDuration,
   formatDurationCompact,
+  formatDurationMultiplierParts,
   formatIndonesianDate,
   formatRupiah,
   getCutoffPeriodForDate,
@@ -154,23 +157,41 @@ test('calculatePeriodSummary aggregates only entries inside 16-15 cutoff', () =>
   assert.equal(getCycleElapsedDays(period, '2026-11-28'), 13);
 
   const shareText = buildSummaryShareText(summary);
-  assert.ok(shareText.includes('16 jam 30 menit'));
-  assert.ok(shareText.includes('Lembur Hari Libur: 8 jam'));
-  assert.ok(shareText.includes('Rp 552.750'));
+  assert.ok(shareText.includes('Total Jam Asli (1×): 16 jam 30 menit'));
+  assert.ok(shareText.includes('Total Jam Dikali 2 (2×): 33 jam'));
+  assert.ok(shareText.includes('Lembur Mundur (2×): 6 jam 30 menit (2x) = Rp 435.500'));
+  assert.ok(shareText.includes('Lembur Maju (2×): 2 jam (1x) = Rp 134.000'));
+  assert.ok(shareText.includes('Lembur Hari Libur (2×): 8 jam (1x) = Rp 536.000'));
+  assert.ok(shareText.includes('Total Uang Lembur: Rp 1.105.500'));
   assert.ok(shareText.includes('Sabtu, 28 November 2026'));
 
   const csv = buildCsvContent(summary);
   assert.ok(csv.includes('Tanggal,Hari,Bulan,Tahun,Jenis Lembur,Durasi (Menit),Durasi,Uang Lembur (Rp)'));
-  assert.ok(csv.includes('2026-11-28,Sabtu,November,2026,Lembur Mundur,210,3 jam 30 menit,117250'));
-  assert.ok(csv.includes('2026-11-29,Minggu,November,2026,Lembur Hari Libur,480,8 jam,268000'));
+  assert.ok(csv.includes('2026-11-28,Sabtu,November,2026,Lembur Mundur,210,3 jam 30 menit,234500'));
+  assert.ok(csv.includes('2026-11-29,Minggu,November,2026,Lembur Hari Libur,480,8 jam,536000'));
+  assert.equal(calculatePeriodTotalPay(summary), 1105500);
 });
 
-test('calculateOvertimePay and formatRupiah compute 33.500/hour accurately across all types', () => {
+test('calculateOvertimePay, calculateMultipliedMinutes, and formatDurationMultiplierParts work accurately', () => {
   assert.equal(DEFAULT_HOURLY_RATE, 33500);
-  assert.equal(calculateOvertimePay(180), 100500); // 3 jam
-  assert.equal(calculateOvertimePay(210), 117250); // 3 jam 30 menit
-  assert.equal(calculateOvertimePay(480), 268000); // 8 jam
-  assert.equal(calculateOvertimePay(990), 552750); // 16 jam 30 menit
+  assert.equal(calculateOvertimePay(180, DEFAULT_HOURLY_RATE, 'mundur'), 201000); // 3 jam mundur (2x)
+  assert.equal(calculateOvertimePay(210, DEFAULT_HOURLY_RATE, 'mundur'), 234500); // 3 jam 30 menit mundur (2x)
+  assert.equal(calculateOvertimePay(120, DEFAULT_HOURLY_RATE, 'maju'), 134000); // 2 jam maju (2x)
+  assert.equal(calculateOvertimePay(480, DEFAULT_HOURLY_RATE, 'libur'), 536000); // 8 jam hari libur (2x)
+  assert.equal(calculateOvertimePay(240, DEFAULT_HOURLY_RATE, 'libur'), 268000); // 4 jam hari libur (2x)
+  assert.equal(calculateMultipliedMinutes(480), 960); // 16 jam
+  assert.equal(calculateMultipliedMinutes(210), 420); // 7 jam
+  assert.deepEqual(formatDurationMultiplierParts(480), {
+    baseLabel: '8×',
+    multiplierText: '2',
+    multipliedLabel: '16 jam',
+  });
+  assert.deepEqual(formatDurationMultiplierParts(210), {
+    baseLabel: '3j 30m ×',
+    multiplierText: '2',
+    multipliedLabel: '7 jam',
+  });
   assert.equal(formatRupiah(33500), 'Rp 33.500');
-  assert.equal(formatRupiah(552750), 'Rp 552.750');
+  assert.equal(formatRupiah(536000), 'Rp 536.000');
+  assert.equal(formatRupiah(1105500), 'Rp 1.105.500');
 });

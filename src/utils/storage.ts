@@ -2,6 +2,29 @@ import { DEFAULT_HOURLY_RATE, type OvertimeEntry } from './overtime';
 
 const STORAGE_KEY = 'catat_lembur_entries_v1';
 const RATE_STORAGE_KEY = 'catat_lembur_hourly_rate_v1';
+const THEME_STORAGE_KEY = 'catat_lembur_theme_v1';
+
+export type ThemeMode = 'light' | 'dark';
+
+export function loadThemeMode(): ThemeMode {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === 'dark' || raw === 'light') return raw;
+    return 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function saveThemeMode(theme: ThemeMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
 
 export function loadEntries(): OvertimeEntry[] {
   if (typeof window === 'undefined') return [];
